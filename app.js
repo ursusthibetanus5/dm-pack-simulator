@@ -354,17 +354,24 @@ function buildCarton(set) {
     }
   }
 
+  // 金トレジャーとドリームレアの枚数を先に決める。
+  // SPRパック入りの箱には必ずどちらかが入るため、合計がSPR箱数に
+  // 足りない場合はドリームレアを補って全SPR箱を埋められるようにする
+  const goldCount = perCartonCount(cfg.goldPerCarton);
+  let dreamCount = perCartonCount(cfg.dreamPerCarton);
+  if (sprBoxNos.size > 0 && goldCount + dreamCount < sprBoxNos.size) {
+    dreamCount = sprBoxNos.size - goldCount;
+  }
+
   // 金トレジャー(どの箱に入るかもランダム。SPR箱があればそちらを優先)
   const goldBoxNos = new Set();
   const sprHitBoxNos = new Set(); // 金/ドリームを封入済みのSPR箱
-  const goldCount = perCartonCount(cfg.goldPerCarton);
   if (goldCount > 0 && pool.GOLD && pool.GOLD.length > 0) {
     placeCartonCards(distinctNames(pool.GOLD, goldCount), "GOLD", new Set(), goldBoxNos, sprBoxNos, sprHitBoxNos);
   }
 
   // ドリームレア: 金トレジャーが入った箱には封入されない
   const dreamBoxNos = new Set();
-  const dreamCount = perCartonCount(cfg.dreamPerCarton);
   if (dreamCount > 0 && pool.DREAM && pool.DREAM.length > 0) {
     placeCartonCards(distinctNames(pool.DREAM, dreamCount), "DM", goldBoxNos, dreamBoxNos, sprBoxNos, sprHitBoxNos);
   }
