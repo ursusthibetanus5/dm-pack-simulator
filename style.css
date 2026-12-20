@@ -314,6 +314,7 @@ h1 {
 .r-gold .badge   { background: linear-gradient(135deg, #fff3b0, #ffd700, #b8860b); color: #3a2c00; border: 1px solid #ffe480; }
 .r-sec .badge    { background: linear-gradient(120deg, #12121a, #3a2b6e, #12121a); color: #e8d5ff; border: 1px solid #8a6de0; }
 .r-dm .badge     { background: linear-gradient(120deg, #ff9de2, #a18fff, #7ee8fa, #c6ff8f); color: #1a1a24; border: 1px solid #fff; }
+.r-spr .badge    { background: linear-gradient(135deg, #2b1055, #7597de); color: #fff; border: 1px solid #a8c0ff; }
 
 .r-sr .card-name     { color: #ffd76a; font-weight: bold; }
 .r-or .card-name     { color: #ff8fa8; font-weight: bold; text-shadow: 0 0 8px rgba(255, 65, 108, 0.5); }
@@ -324,6 +325,7 @@ h1 {
 .r-gold .card-name   { color: #ffe480; font-weight: bold; text-shadow: 0 0 8px rgba(255, 215, 0, 0.45); }
 .r-sec .card-name    { color: #d9c4ff; font-weight: bold; text-shadow: 0 0 8px rgba(150, 100, 255, 0.5); }
 .r-dm .card-name     { font-weight: bold; background: linear-gradient(90deg, #ff9de2, #a18fff, #7ee8fa, #c6ff8f); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.r-spr .card-name    { color: #a8c0ff; font-weight: bold; text-shadow: 0 0 8px rgba(117, 151, 222, 0.55); }
 
 .sec-base {
   margin-left: 6px;

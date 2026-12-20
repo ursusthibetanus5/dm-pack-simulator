@@ -137,7 +137,11 @@ function pickSecret(set) {
 //     (=UCが1枚もないパックは存在しない)
 //   - アンコモンは1箱で全種が最低1枚・最大3枚出る
 //   - 同名カードが同じパック内に2枚以上入ることはない
-function buildBox(set, boxNo) {
+//   - sprBox(DM26-RP4のSPRパック入り箱)の場合:
+//     SPR全種が同一パックに入り、その枚数ぶんVRが減る(VR6枚→1枚)。
+//     R枠の不足分は「レアすら入っていないパック」になり、R枠にはCが入る
+//     (C62枚・UC46枚・R16種コンプ等の箱内総数は通常箱と同じに保つ)
+function buildBox(set, boxNo, sprBox) {
   const cfg = configOf(set);
   const pool = set.pool;
 
@@ -165,7 +169,10 @@ function buildBox(set, boxNo) {
   for (let i = 0; i < cfg.silverPerBox; i++) {
     upgrades.push(card(pickRandom(pool.SILVER), "SILVER"));
   }
-  for (const name of sample(pool.VR, cfg.vrPerBox)) {
+  // SPRパック入り箱ではSPRの枚数ぶんVR枠が減る
+  const sprCards = sprBox && pool.SPR ? pool.SPR : [];
+  const vrCount = Math.max(0, cfg.vrPerBox - sprCards.length);
+  for (const name of sample(pool.VR, vrCount)) {
     upgrades.push(card(name, "VR"));
   }
   for (let i = 0; i < cfg.secretPerBox; i++) {
@@ -177,24 +184,43 @@ function buildBox(set, boxNo) {
     upgradePacks[i].cards[SLOT_R] = c;
   });
 
-  // 残りのR枠にRを被りなく全種類割り当てる(足りない場合は繰り返し)
+  // SPRパックは上位レアの入っていないパックから1つ選ぶ(中身は最後に全枠SPRで埋める)
+  const sprPack =
+    sprCards.length > 0
+      ? pickRandom(packs.filter((p) => p.cards[SLOT_R] === null))
+      : null;
+
+  // 残りのR枠にRを被りなく全種類割り当てる。
+  // SPRパック入り箱ではR枠がRの種類数より多くなるため、余ったパックは
+  // 「レアすら入っていないパック」として残し、後でR枠にCを入れる。
+  // 通常箱でR枠が足りない場合(設定変更時)は従来通り繰り返しで埋める
   const rCards = shuffle([...pool.R]);
+  const noRPacks = new Set();
   packs
-    .filter((p) => p.cards[SLOT_R] === null)
+    .filter((p) => p !== sprPack && p.cards[SLOT_R] === null)
     .forEach((p, i) => {
-      p.cards[SLOT_R] = card(rCards[i % rCards.length], "R");
+      if (sprPack && i >= rCards.length) {
+        noRPacks.add(p);
+      } else {
+        p.cards[SLOT_R] = card(rCards[i % rCards.length], "R");
+      }
     });
 
   // Cが3枚封入されるパック: R枠が素のRのパックにのみ存在する
-  // (UC枠1に3枚目のCが入り、UCが1枚減る)
-  const plainRPacks = packs.filter((p) => p.cards[SLOT_R].rarity === "R");
+  // (UC枠1に3枚目のCが入り、UCが1枚減る)。
+  // SPRパック入り箱ではレアなしパックのR枠CでC総数が合うため、3C封入パックは作らない
+  const plainRPacks = packs.filter(
+    (p) => p.cards[SLOT_R] && p.cards[SLOT_R].rarity === "R"
+  );
   const tripleCPacks = new Set(
-    sample(plainRPacks, Math.min(cfg.tripleCPacksPerBox, plainRPacks.length))
+    sprPack
+      ? []
+      : sample(plainRPacks, Math.min(cfg.tripleCPacksPerBox, plainRPacks.length))
   );
 
   // 黒トレジャーはUC1枚と入れ替え(R枠とは独立に選ぶので、SR等と共存し得る)
-  // ただし3C封入パックには入れない(UCが1枚もないパックを作らない)
-  const blackCandidates = packs.filter((p) => !tripleCPacks.has(p));
+  // ただし3C封入パックとSPRパックには入れない(UCが1枚もないパックを作らない)
+  const blackCandidates = packs.filter((p) => p !== sprPack && !tripleCPacks.has(p));
   sample(blackCandidates, Math.min(cfg.blackPerBox, blackCandidates.length)).forEach((p) => {
     p.cards[SLOT_UC2] = card(pickRandom(pool.BLACK), "BLACK");
   });
@@ -211,24 +237,41 @@ function buildBox(set, boxNo) {
     ...shuffle(list.filter((p) => !isSecretPack(p))),
   ];
 
-  const cCounts = buildCCounts(pool.C, 2 * cfg.packsPerBox + cfg.tripleCPacksPerBox);
-  inPriorityOrder(packs).forEach((p) => {
-    const need = tripleCPacks.has(p) ? 3 : 2;
+  // C枠の総数: 通常箱は60+3C封入2=62枚。SPRパック入り箱はSPRパックを除く
+  // 29パック×2枚+レアなしパックのR枠4枚=62枚で、どちらも箱内総数は同じ
+  const normalPacks = packs.filter((p) => p !== sprPack);
+  const cSlotTotal =
+    2 * normalPacks.length + tripleCPacks.size + noRPacks.size;
+  const cCounts = buildCCounts(pool.C, cSlotTotal);
+  inPriorityOrder(normalPacks).forEach((p) => {
+    const extraSlot = tripleCPacks.has(p)
+      ? SLOT_UC1
+      : noRPacks.has(p)
+        ? SLOT_R
+        : null;
+    const need = extraSlot === null ? 2 : 3;
     const [c1, c2, c3] = drawDistinct(cCounts, need, namesIn(p));
     p.cards[SLOT_C1] = card(c1, "C");
     p.cards[SLOT_C2] = card(c2, "C");
-    if (need === 3) p.cards[SLOT_UC1] = card(c3, "C");
+    if (extraSlot !== null) p.cards[extraSlot] = card(c3, "C");
   });
 
   // アンコモンをパックごとに重複なく割り当てる(3C封入パックはUC枠1に3枚目のCが、
   // 黒トレジャー封入パックはUC枠2に黒トレジャーが入っているため、その分は埋めない)
-  const ucCounts = buildUCCounts(pool.UC, 2 * cfg.packsPerBox - cfg.tripleCPacksPerBox - cfg.blackPerBox);
-  inPriorityOrder(packs).forEach((p) => {
+  const ucSlotTotal =
+    2 * normalPacks.length - tripleCPacks.size - cfg.blackPerBox;
+  const ucCounts = buildUCCounts(pool.UC, ucSlotTotal);
+  inPriorityOrder(normalPacks).forEach((p) => {
     const emptySlots = [SLOT_UC1, SLOT_UC2].filter((slot) => p.cards[slot] === null);
     drawDistinct(ucCounts, emptySlots.length, namesIn(p)).forEach((name, i) => {
       p.cards[emptySlots[i]] = card(name, "UC");
     });
   });
+
+  // SPRパックは全枠SPR(5種が1組で封入される)
+  if (sprPack) {
+    sprPack.cards = sprCards.map((name) => card(name, "SPR"));
+  }
 
   return packs;
 }
@@ -238,16 +281,24 @@ function buildCarton(set) {
   const cfg = configOf(set);
   const pool = set.pool;
 
-  const carton = [];
-  for (let b = 1; b <= cfg.boxesPerCarton; b++) {
-    carton.push(...buildBox(set, b));
-  }
-
   // カートン単位の封入数: 整数部は確定、端数は確率で+1枚
   function perCartonCount(value) {
     let count = Math.floor(value);
     if (Math.random() < value - count) count++;
     return count;
+  }
+
+  // SPRパックが入る箱をカートン単位で決める(DM26-RP4は4箱/カートン)
+  const sprBoxNos = new Set();
+  if (cfg.sprPacksPerCarton > 0 && pool.SPR && pool.SPR.length > 0) {
+    const boxNos = Array.from({ length: cfg.boxesPerCarton }, (_, i) => i + 1);
+    sample(boxNos, Math.min(perCartonCount(cfg.sprPacksPerCarton), boxNos.length))
+      .forEach((b) => sprBoxNos.add(b));
+  }
+
+  const carton = [];
+  for (let b = 1; b <= cfg.boxesPerCarton; b++) {
+    carton.push(...buildBox(set, b, sprBoxNos.has(b)));
   }
 
   // カートン内で種類が被らないように選ぶ(枚数が種類数を超えたら繰り返す)
@@ -274,9 +325,13 @@ function buildCarton(set) {
   //   - UC枠1が通常のUC(3C封入パック・封入済みパックは除外)
   //   - UC枠2もUC(黒入りパックに入れるとUC0枚の当たりパックになるため除外)
   //   - そのUCの種類が箱に2枚以上残っている(潰しても箱で0枚にならない)
-  function placeCartonCards(names, rarity, excludeBoxNos, trackBoxNos) {
+  // preferBoxNos が指定された場合は、その箱(SPRパック入り箱)へ優先して封入する。
+  // DM26-RP4ではSPRパック入りの箱にドリームレアか金トレジャーが入るという
+  // 報告があるため、金/ドリームをSPR箱から先に埋める(preferUsedBoxNosで
+  // 同じSPR箱に2枚寄らないようにする)
+  function placeCartonCards(names, rarity, excludeBoxNos, trackBoxNos, preferBoxNos, preferUsedBoxNos) {
     for (const name of names) {
-      const candidates = carton.filter(
+      let candidates = carton.filter(
         (p) =>
           !excludeBoxNos.has(p.boxNo) &&
           p.cards[SLOT_UC1].rarity === "UC" &&
@@ -284,25 +339,34 @@ function buildCarton(set) {
           ucCountByBox.get(p.boxNo).get(p.cards[SLOT_UC1].name) >= 2
       );
       if (candidates.length === 0) break;
+      if (preferBoxNos && preferBoxNos.size > 0) {
+        const preferred = candidates.filter(
+          (p) => preferBoxNos.has(p.boxNo) && !preferUsedBoxNos.has(p.boxNo)
+        );
+        if (preferred.length > 0) candidates = preferred;
+      }
       const p = pickRandom(candidates);
       const m = ucCountByBox.get(p.boxNo);
       m.set(p.cards[SLOT_UC1].name, m.get(p.cards[SLOT_UC1].name) - 1);
       p.cards[SLOT_UC1] = card(name, rarity);
       if (trackBoxNos) trackBoxNos.add(p.boxNo);
+      if (preferBoxNos && preferBoxNos.has(p.boxNo)) preferUsedBoxNos.add(p.boxNo);
     }
   }
 
-  // 金トレジャー(どの箱に入るかもランダム)
+  // 金トレジャー(どの箱に入るかもランダム。SPR箱があればそちらを優先)
   const goldBoxNos = new Set();
+  const sprHitBoxNos = new Set(); // 金/ドリームを封入済みのSPR箱
   const goldCount = perCartonCount(cfg.goldPerCarton);
   if (goldCount > 0 && pool.GOLD && pool.GOLD.length > 0) {
-    placeCartonCards(distinctNames(pool.GOLD, goldCount), "GOLD", new Set(), goldBoxNos);
+    placeCartonCards(distinctNames(pool.GOLD, goldCount), "GOLD", new Set(), goldBoxNos, sprBoxNos, sprHitBoxNos);
   }
 
   // ドリームレア: 金トレジャーが入った箱には封入されない
+  const dreamBoxNos = new Set();
   const dreamCount = perCartonCount(cfg.dreamPerCarton);
   if (dreamCount > 0 && pool.DREAM && pool.DREAM.length > 0) {
-    placeCartonCards(distinctNames(pool.DREAM, dreamCount), "DM", goldBoxNos, null);
+    placeCartonCards(distinctNames(pool.DREAM, dreamCount), "DM", goldBoxNos, dreamBoxNos, sprBoxNos, sprHitBoxNos);
   }
 
   return carton;
@@ -322,7 +386,7 @@ function openPacks(selections) {
 
 // ---- 表示 ----
 
-const HIT_RARITIES = ["DM", "OR", "SR", "CPT", "SILVER", "GOLD", "SEC"];
+const HIT_RARITIES = ["DM", "OR", "SR", "CPT", "SILVER", "GOLD", "SEC", "SPR"];
 
 let lastOpened = null; // 直近の開封結果(コピー用)
 
@@ -382,7 +446,7 @@ function cardRowHTML(c) {
 }
 
 function updateSummary(packs) {
-  const counts = { DM: 0, OR: 0, SEC: 0, GOLD: 0, SR: 0, CPT: 0, SILVER: 0, BLACK: 0, VR: 0 };
+  const counts = { DM: 0, OR: 0, SEC: 0, GOLD: 0, SR: 0, CPT: 0, SILVER: 0, BLACK: 0, VR: 0, SPR: 0 };
   packs.forEach((p) =>
     p.cards.forEach((c) => {
       if (c.rarity in counts) counts[c.rarity]++;
@@ -400,12 +464,13 @@ function updateSummary(packs) {
   if (counts.SILVER) parts.push(`銀トレジャー ${counts.SILVER}枚`);
   if (counts.BLACK) parts.push(`黒トレジャー ${counts.BLACK}枚`);
   if (counts.VR) parts.push(`VR ${counts.VR}枚`);
+  if (counts.SPR) parts.push(`SPR ${counts.SPR}枚`);
   summary.textContent = parts.length
     ? `${packs.length}パック開封 — 当たり: ${parts.join(" / ")}`
     : `${packs.length}パック開封 — 当たりなし……次のカートンに期待!`;
   summary.classList.toggle(
     "has-hit",
-    counts.DM + counts.OR + counts.SEC + counts.GOLD + counts.SR + counts.CPT + counts.SILVER > 0
+    counts.DM + counts.OR + counts.SEC + counts.GOLD + counts.SR + counts.CPT + counts.SILVER + counts.SPR > 0
   );
 }
 
@@ -639,7 +704,7 @@ function recordHistory(packs) {
   saveHistory(hist);
 }
 
-const RARITY_ORDER = ["DM", "OR", "SEC", "GOLD", "CPT", "SILVER", "SR", "VR", "BLACK", "R", "UC", "C"];
+const RARITY_ORDER = ["DM", "OR", "SPR", "SEC", "GOLD", "CPT", "SILVER", "SR", "VR", "BLACK", "R", "UC", "C"];
 
 function renderHistory() {
   const body = document.getElementById("history-body");
