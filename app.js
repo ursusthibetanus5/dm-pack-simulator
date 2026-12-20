@@ -363,17 +363,37 @@ function buildCarton(set) {
     dreamCount = sprBoxNos.size - goldCount;
   }
 
-  // 金トレジャー(どの箱に入るかもランダム。SPR箱があればそちらを優先)
-  const goldBoxNos = new Set();
-  const sprHitBoxNos = new Set(); // 金/ドリームを封入済みのSPR箱
-  if (goldCount > 0 && pool.GOLD && pool.GOLD.length > 0) {
-    placeCartonCards(distinctNames(pool.GOLD, goldCount), "GOLD", new Set(), goldBoxNos, sprBoxNos, sprHitBoxNos);
-  }
+  const goldNames =
+    goldCount > 0 && pool.GOLD && pool.GOLD.length > 0
+      ? distinctNames(pool.GOLD, goldCount)
+      : [];
+  const dreamNames =
+    dreamCount > 0 && pool.DREAM && pool.DREAM.length > 0
+      ? distinctNames(pool.DREAM, dreamCount)
+      : [];
 
-  // ドリームレア: 金トレジャーが入った箱には封入されない
-  const dreamBoxNos = new Set();
-  if (dreamCount > 0 && pool.DREAM && pool.DREAM.length > 0) {
-    placeCartonCards(distinctNames(pool.DREAM, dreamCount), "DM", goldBoxNos, dreamBoxNos, sprBoxNos, sprHitBoxNos);
+  if (sprBoxNos.size > 0) {
+    // SPRパック入りの箱には必ず金トレかドリームレアが入るが、逆に
+    // 金トレ/ドリームレアが出た箱にSPRパックが入っているとは限らない。
+    // そのため金トレとドリームレアを混ぜて順序をシャッフルしてから、
+    // 未封入のSPR箱を優先して1箱に1枚ずつ封入する。SPR箱数を超えた分は
+    // SPR箱以外の箱に入り、それが金トレになることもある
+    const hits = shuffle([
+      ...goldNames.map((name) => ({ name, rarity: "GOLD" })),
+      ...dreamNames.map((name) => ({ name, rarity: "DM" })),
+    ]);
+    const hitBoxNos = new Set(); // 金/ドリームを封入済みの箱(1箱に1枚まで)
+    const sprHitBoxNos = new Set(); // 金/ドリームを封入済みのSPR箱
+    for (const hit of hits) {
+      placeCartonCards([hit.name], hit.rarity, hitBoxNos, hitBoxNos, sprBoxNos, sprHitBoxNos);
+    }
+  } else {
+    // 金トレジャー(どの箱に入るかもランダム)
+    const goldBoxNos = new Set();
+    placeCartonCards(goldNames, "GOLD", new Set(), goldBoxNos, sprBoxNos, new Set());
+
+    // ドリームレア: 金トレジャーが入った箱には封入されない
+    placeCartonCards(dreamNames, "DM", goldBoxNos, new Set(), sprBoxNos, new Set());
   }
 
   return carton;
